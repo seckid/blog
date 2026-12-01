@@ -1,5 +1,18 @@
 [
   {
+    "id": "https://medium.com/p/774f5d1c7709",
+    "title": "Analysis: Fake-Certificate Shell Dropper Targeting Embedded Linux Devices",
+    "date": "2026-12-01",
+    "category": "malware-analysis",
+    "tags": [
+      "malware-analysis"
+    ],
+    "excerpt": "Summary This is ongoing analysis of a Honeypot hit that piqued my interest The sample is an exploit payload for embedded Linux and IoT devices, wrapped in a fake certificate-upload request. The outer...",
+    "link": "https://medium.com/@seckid/analysis-fake-certificate-shell-dropper-targeting-embedded-linux-devices-774f5d1c7709?source=rss-69114223a2b8------2",
+    "author": "Seckid",
+    "thumbnail": "https://cdn-images-1.medium.com/max/1024/1*PFC78PvD4xiWRSHur6EY2A.png?w=800"
+  },
+  {
     "id": "https://medium.com/p/ff9839ac4d7a",
     "title": "From Scan to Miner: Tracing RedTail’s CVE-2024–4577 Chain on a Honeypot Network",
     "date": "2026-08-31",
