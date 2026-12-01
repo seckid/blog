@@ -6,6 +6,8 @@
 
 const STATS_RAW_URL =
   'https://raw.githubusercontent.com/seckid/logs/main/stats/stats.json';
+const BRIEFING_RAW_URL =
+  'https://raw.githubusercontent.com/seckid/logs/main/reports/briefing.json';
 
 const COLOURS = [
   '#3b82f6', '#8b5cf6', '#10b981', '#f59e0b',
@@ -664,6 +666,61 @@ function renderCredentials(creds) {
     </tr>`));
 }
 
+function renderBriefing(briefing) {
+  const el = document.getElementById('briefing');
+  if (!el) return;
+  if (!briefing || !briefing.headline) {
+    el.innerHTML = '<p class="section-sub">The 7-day briefing has not been published yet.</p>';
+    return;
+  }
+  const prose = briefing.narrative
+    ? `<p>${escHtml(briefing.narrative)}</p>`
+    : (briefing.paragraphs || []).map((p) => `<p>${escHtml(p)}</p>`).join('');
+  const actions = (briefing.actions || [])
+    .map((item) => `<li>${escHtml(item)}</li>`)
+    .join('');
+  const cveRows = (briefing.cves || []).map((row) => `
+    <tr>
+      <td><code>${escHtml(row.cve)}</code></td>
+      <td>${fmtNum(row.count)}</td>
+      <td>${escHtml(row.severity || '')}</td>
+      <td>${escHtml((row.sources || []).join(', '))}</td>
+    </tr>`).join('');
+  const asnRows = (briefing.asns || []).map((row) => `
+    <tr>
+      <td><code>${escHtml(row.asn)}</code></td>
+      <td>${escHtml(row.name || '')}</td>
+      <td>${escHtml(row.country || '')}</td>
+      <td>${fmtNum(row.event_count)}</td>
+      <td>${fmtNum(row.credential_events)}</td>
+      <td>${fmtNum(row.cve_events)}</td>
+    </tr>`).join('');
+  el.innerHTML = `
+    <p class="meta-line">${escHtml(briefing.headline)} · ${fmtNum(briefing.requests)} events in ${fmtNum(briefing.period_days)} days</p>
+    ${prose}
+    <ul>${actions}</ul>
+    <div class="two-col">
+      <div class="table-wrapper">
+        <table class="stats-table">
+          <thead><tr><th>CVE</th><th>Matches</th><th>Severity</th><th>Honeypots</th></tr></thead>
+          <tbody>${cveRows || '<tr><td colspan="4">None in this window</td></tr>'}</tbody>
+        </table>
+      </div>
+      <div class="table-wrapper">
+        <table class="stats-table">
+          <thead><tr><th>ASN</th><th>Name</th><th>Country</th><th>Events</th><th>Credentials</th><th>CVE</th></tr></thead>
+          <tbody>${asnRows || '<tr><td colspan="6">None in this window</td></tr>'}</tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
+async function fetchBriefing() {
+  const res = await fetch(`${BRIEFING_RAW_URL}?t=${Date.now()}`, { cache: 'no-store' });
+  if (!res.ok) return null;
+  return res.json();
+}
+
 function renderAll(stats, days) {
   renderMeta(stats);
   renderSummary(stats);
@@ -718,7 +775,16 @@ async function runStats() {
     }
 
     show('stats-content', true);
-    requestAnimationFrame(() => requestAnimationFrame(() => renderAll(_cachedStats, days)));
+    let briefing = null;
+    try {
+      briefing = await fetchBriefing();
+    } catch (_err) {
+      briefing = null;
+    }
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      renderAll(_cachedStats, days);
+      renderBriefing(briefing);
+    }));
   } catch (err) {
     show('stats-loading', false);
     if (loadBtn) { loadBtn.disabled = false; }
