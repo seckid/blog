@@ -100,13 +100,14 @@
             background: var(--bg-secondary, #1a1f2e);
             border: 1px solid var(--border-color, #2d3748);
             border-radius: 0.55rem;
-            padding: 1rem;
+            padding: 0.85rem 1rem 0.5rem;
             margin-bottom: 0;
-            min-height: 0;
+            height: 320px;
+            position: relative;
         }
-        .chart-container canvas { max-height: 340px; }
-        .chart-half canvas { max-height: 280px; }
-        .chart-tall canvas { max-height: 320px; }
+        .chart-half { height: 300px; }
+        .chart-tall { height: 420px; }
+        .chart-container canvas { display: block; }
 
         .two-col, .three-col {
             display: grid;
@@ -229,6 +230,110 @@
         .meta-line a { color: #60a5fa; }
 
         .hero-stats .hero-subtitle { max-width: 44rem; margin-left: auto; margin-right: auto; }
+
+        .view-tabs {
+            display: flex;
+            gap: 0.4rem;
+            margin: 0 0 1.25rem;
+            border-bottom: 1px solid var(--border-color, #2d3748);
+        }
+        .view-tab {
+            background: transparent;
+            color: var(--text-secondary, #9ca3af);
+            border: none;
+            border-bottom: 2px solid transparent;
+            padding: 0.55rem 0.9rem;
+            font-size: 0.9rem;
+            font-weight: 600;
+            cursor: pointer;
+            margin-bottom: -1px;
+        }
+        .view-tab.is-active {
+            color: #e2e8f0;
+            border-bottom-color: #3b82f6;
+        }
+        .list-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+        }
+        @media (max-width: 700px) {
+            .list-grid { grid-template-columns: 1fr; }
+        }
+        .list-card {
+            display: block;
+            background: var(--bg-secondary, #1a1f2e);
+            border: 1px solid var(--border-color, #2d3748);
+            border-radius: 0.55rem;
+            padding: 1.1rem 1.2rem;
+            text-decoration: none;
+            color: inherit;
+        }
+        .list-card:hover { border-color: #3b82f6; }
+        .list-card h2 {
+            margin: 0 0 0.4rem;
+            font-size: 1.05rem;
+            color: #e2e8f0;
+        }
+        .list-card p {
+            margin: 0 0 0.75rem;
+            color: var(--text-secondary, #9ca3af);
+            font-size: 0.85rem;
+            line-height: 1.45;
+        }
+        .list-card code {
+            color: #93c5fd;
+            font-size: 0.78rem;
+        }
+        .briefing-kicker {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.45rem;
+            margin: 0 0 0.85rem;
+        }
+        .briefing-chip {
+            background: #121826;
+            border: 1px solid #2d3748;
+            border-radius: 999px;
+            padding: 0.2rem 0.65rem;
+            font-size: 0.75rem;
+            color: #cbd5e1;
+        }
+        .briefing-note {
+            margin: 0 0 0.85rem;
+            color: #cbd5e1;
+            font-size: 0.88rem;
+            line-height: 1.45;
+            max-width: 52rem;
+        }
+        .briefing-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+            gap: 1rem;
+            align-items: start;
+        }
+        @media (max-width: 980px) {
+            .briefing-grid { grid-template-columns: 1fr; }
+        }
+        .briefing-grid h3 {
+            margin: 0 0 0.45rem;
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: #9ca3af;
+            letter-spacing: 0.02em;
+            text-transform: uppercase;
+        }
+        .briefing-grid .table-wrapper { max-height: 360px; margin-bottom: 0; }
+        .briefing-grid td.num, .briefing-grid th.num { text-align: right; font-variant-numeric: tabular-nums; }
+        .briefing-grid td.mono { white-space: nowrap; font-family: 'JetBrains Mono', monospace; font-size: 0.75rem; }
+        .name-clip {
+            display: block;
+            max-width: 16rem;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
     </style>
 </head>
 <body>
@@ -260,6 +365,28 @@
         <section class="stats-section">
             <div class="container">
 
+                <div class="view-tabs" role="tablist">
+                    <button type="button" class="view-tab is-active" data-view="overview" role="tab" aria-selected="true">Overview</button>
+                    <button type="button" class="view-tab" data-view="lists" role="tab" aria-selected="false">TI lists</button>
+                </div>
+
+                <div id="view-lists" class="hidden">
+                    <div class="list-grid">
+                        <a class="list-card" href="https://raw.githubusercontent.com/seckid/logs/main/lists/bad_asns.txt" target="_blank" rel="noopener noreferrer">
+                            <h2>Bad ASNs</h2>
+                            <p>One ASN per line. Scored from honeypot credential and CVE density, refreshed hourly.</p>
+                            <code>lists/bad_asns.txt</code>
+                        </a>
+                        <a class="list-card" href="https://raw.githubusercontent.com/seckid/logs/main/lists/bad_ips.txt" target="_blank" rel="noopener noreferrer">
+                            <h2>Hostile IPs</h2>
+                            <p>Public addresses with credential or CVE activity. One IP per line, refreshed hourly. Passwords are not included.</p>
+                            <code>lists/bad_ips.txt</code>
+                        </a>
+                    </div>
+                </div>
+
+                <div id="view-overview">
+
                 <div class="stats-controls">
                     <label for="date-range">Traffic chart — show last</label>
                     <select id="date-range">
@@ -284,7 +411,7 @@
                     <div class="summary-grid" id="summary-grid"></div>
 
                     <h2 class="section-title">This week</h2>
-                    <p class="section-sub">Actionable rollup from the last 7 days. CVE counts are rule matches, not confirmed breaches. The same briefing is posted to Discord when the facts change.</p>
+                    <p class="section-sub">Last 7 days. CVE counts are rule matches, not confirmed breaches.</p>
                     <div id="briefing"></div>
 
                     <h2 class="section-title">Traffic over time</h2>
@@ -303,7 +430,7 @@
                         </div>
                         <div>
                             <h2 class="section-title">HTTP methods</h2>
-                            <p class="section-sub">Request verbs observed across sensors.</p>
+                            <p class="section-sub">Known verbs only. Binary probes are counted as Other.</p>
                             <div class="chart-container chart-half">
                                 <canvas id="chart-methods"></canvas>
                             </div>
@@ -411,6 +538,7 @@
                     </div>
 
                 </div><!-- /stats-content -->
+                </div><!-- /view-overview -->
             </div>
         </section>
     </main>

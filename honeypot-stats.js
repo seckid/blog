@@ -97,19 +97,64 @@ function show(id, visible) {
   if (el) el.classList.toggle('hidden', !visible);
 }
 
+const HTTP_VERBS = new Set([
+  'GET', 'POST', 'HEAD', 'PUT', 'DELETE', 'PATCH', 'OPTIONS',
+  'CONNECT', 'PROPFIND', 'PROPPATCH', 'MKCOL', 'COPY', 'MOVE',
+  'LOCK', 'UNLOCK', 'TRACE', 'PRI', 'SSH',
+]);
+
 function axisOpts(horizontal = false) {
   const valueAxis = {
     beginAtZero: true,
     grid: { color: CHART_GRID },
-    ticks: { color: CHART_TICK },
+    ticks: { color: CHART_TICK, font: { size: 11 } },
   };
   const catAxis = {
     grid: { display: false },
-    ticks: { color: CHART_TICK, font: { family: 'JetBrains Mono', size: 11 } },
+    afterFit(scale) {
+      if (horizontal) scale.width += 20;
+    },
+    ticks: {
+      color: CHART_TICK,
+      font: { family: 'JetBrains Mono', size: 11 },
+      autoSkip: true,
+      maxRotation: horizontal ? 0 : 40,
+      minRotation: 0,
+    },
   };
   return horizontal
     ? { x: valueAxis, y: catAxis }
     : { x: catAxis, y: valueAxis };
+}
+
+function legendOpts(position) {
+  return {
+    position,
+    labels: {
+      color: CHART_TICK,
+      boxWidth: 10,
+      padding: 10,
+      font: { size: 11 },
+      usePointStyle: true,
+      pointStyle: 'rect',
+    },
+  };
+}
+
+function topPlusOther(entries, limit) {
+  const head = entries.slice(0, limit);
+  const rest = entries.slice(limit).reduce((sum, [, value]) => sum + (Number(value) || 0), 0);
+  if (rest > 0) head.push(['Other', rest]);
+  return head;
+}
+
+function countsByBase(pairs) {
+  const totals = {};
+  for (const [name, value] of pairs) {
+    const base = honeypotBaseName(name);
+    totals[base] = (totals[base] || 0) + (Number(value) || 0);
+  }
+  return Object.entries(totals).sort((a, b) => b[1] - a[1]);
 }
 
 async function fetchStats() {
@@ -246,41 +291,66 @@ function renderMeta(stats) {
     Source: <a href="https://github.com/seckid/logs/blob/main/stats/stats.json" target="_blank" rel="noopener">seckid/logs/stats/stats.json</a>`;
 }
 
-function renderTrafficChart(eventsPerDay, honeypots) {
+function renderTrafficChart(eventsPerDay) {
   const days = Object.keys(eventsPerDay || {}).sort();
   if (!days.length) return;
 
-  const sources = (honeypots || []).filter((s) => s !== 'total');
-  const datasets = sources.map((src) => ({
-    label: src,
-    data: days.map((d) => (eventsPerDay[d] || {})[src] || 0),
-    borderColor: sourceColour(src),
-    backgroundColor: sourceColour(src) + '22',
-    borderWidth: 2,
-    pointRadius: days.length > 60 ? 0 : 3,
-    pointHoverRadius: 5,
-    tension: 0.3,
-    fill: false,
-  }));
+  const byDay = {};
+  const totals = {};
+  for (const day of days) {
+    byDay[day] = {};
+    for (const [name, value] of Object.entries(eventsPerDay[day] || {})) {
+      if (name === 'total') continue;
+      const base = honeypotBaseName(name);
+      const count = Number(value) || 0;
+      byDay[day][base] = (byDay[day][base] || 0) + count;
+      totals[base] = (totals[base] || 0) + count;
+    }
+  }
+  const ranked = Object.entries(totals).sort((a, b) => b[1] - a[1]);
+  const keep = ranked.slice(0, 8).map(([name]) => name);
+  const keepSet = new Set(keep);
+  const hasOther = ranked.length > keep.length;
 
-  datasets.push({
-    label: 'Total',
-    data: days.map((d) => {
-      const row = eventsPerDay[d] || {};
-      if (row.total != null) return Number(row.total) || 0;
-      return Object.entries(row)
-        .filter(([k]) => k !== 'total')
-        .reduce((s, [, v]) => s + (Number(v) || 0), 0);
-    }),
-    borderColor: '#e2e8f0',
-    backgroundColor: 'transparent',
-    borderWidth: 2.5,
-    borderDash: [6, 4],
+  const datasets = keep.map((src) => ({
+    label: src,
+    data: days.map((day) => byDay[day][src] || 0),
+    borderColor: sourceColour(src),
+    backgroundColor: sourceColour(src),
+    borderWidth: 2,
     pointRadius: 0,
     pointHoverRadius: 4,
     tension: 0.25,
     fill: false,
-    order: 0,
+  }));
+  if (hasOther) {
+    datasets.push({
+      label: 'Other',
+      data: days.map((day) => Object.entries(byDay[day])
+        .filter(([name]) => !keepSet.has(name))
+        .reduce((sum, [, value]) => sum + value, 0)),
+      borderColor: '#6b7280',
+      backgroundColor: '#6b7280',
+      borderWidth: 1.5,
+      pointRadius: 0,
+      tension: 0.25,
+      fill: false,
+    });
+  }
+  datasets.push({
+    label: 'Total',
+    data: days.map((day) => {
+      const row = eventsPerDay[day] || {};
+      if (row.total != null) return Number(row.total) || 0;
+      return Object.values(byDay[day]).reduce((sum, value) => sum + value, 0);
+    }),
+    borderColor: '#e2e8f0',
+    backgroundColor: 'transparent',
+    borderWidth: 2,
+    borderDash: [6, 4],
+    pointRadius: 0,
+    tension: 0.2,
+    fill: false,
   });
 
   makeChart('chart-traffic', {
@@ -288,23 +358,14 @@ function renderTrafficChart(eventsPerDay, honeypots) {
     data: { labels: days, datasets },
     options: {
       responsive: true,
-      maintainAspectRatio: true,
+      maintainAspectRatio: false,
       interaction: { mode: 'index', intersect: false },
-      plugins: {
-        legend: { position: 'top', labels: { color: CHART_TICK, padding: 10 } },
-        tooltip: {
-          callbacks: {
-            footer: (items) => {
-              const totalItem = items.find((i) => i.dataset.label === 'Total');
-              if (totalItem) return '';
-              const total = items.reduce((s, i) => s + i.parsed.y, 0);
-              return `Total: ${total.toLocaleString()}`;
-            },
-          },
-        },
-      },
+      plugins: { legend: legendOpts('bottom') },
       scales: {
-        x: { grid: { color: CHART_GRID }, ticks: { color: CHART_TICK, maxRotation: 45 } },
+        x: {
+          grid: { color: CHART_GRID },
+          ticks: { color: CHART_TICK, maxRotation: 0, autoSkip: true, maxTicksLimit: 8 },
+        },
         y: { beginAtZero: true, grid: { color: CHART_GRID }, ticks: { color: CHART_TICK } },
       },
     },
@@ -312,71 +373,88 @@ function renderTrafficChart(eventsPerDay, honeypots) {
 }
 
 function renderSourcesChart(totals) {
-  const entries = Object.entries(totals || {}).sort((a, b) => b[1] - a[1]);
+  const entries = topPlusOther(countsByBase(Object.entries(totals || {})), 8);
   if (!entries.length) return;
   makeChart('chart-sources', {
     type: 'doughnut',
     data: {
-      labels: entries.map(([k]) => k),
+      labels: entries.map(([name]) => name),
       datasets: [{
-        data: entries.map(([, v]) => v),
-        backgroundColor: entries.map(([k]) => sourceColour(k)),
+        data: entries.map(([, value]) => value),
+        backgroundColor: entries.map(([name]) => name === 'Other' ? '#6b7280' : sourceColour(name)),
         borderColor: '#141b2d',
         borderWidth: 2,
       }],
     },
     options: {
       responsive: true,
+      maintainAspectRatio: false,
+      cutout: '58%',
       plugins: {
-        legend: { position: 'bottom', labels: { color: CHART_TICK, padding: 8 } },
-        tooltip: { callbacks: { label: (c) => ` ${c.label}: ${c.parsed.toLocaleString()}` } },
+        legend: legendOpts('right'),
+        tooltip: { callbacks: { label: (item) => ` ${item.label}: ${item.parsed.toLocaleString()}` } },
       },
     },
   });
 }
 
 function renderMethodsChart(methods) {
-  const entries = Object.entries(methods || {}).sort((a, b) => b[1] - a[1]);
+  const counts = {};
+  for (const [name, value] of Object.entries(methods || {})) {
+    const key = HTTP_VERBS.has(String(name).trim().toUpperCase())
+      ? String(name).trim().toUpperCase()
+      : 'OTHER';
+    counts[key] = (counts[key] || 0) + (Number(value) || 0);
+  }
+  const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
   if (!entries.length) return;
   makeChart('chart-methods', {
     type: 'bar',
     data: {
-      labels: entries.map(([k]) => k),
+      labels: entries.map(([name]) => name),
       datasets: [{
         label: 'Count',
-        data: entries.map(([, v]) => v),
-        backgroundColor: entries.map((_, i) => COLOURS[i % COLOURS.length]),
+        data: entries.map(([, value]) => value),
+        backgroundColor: entries.map(([name], index) => (
+          name === 'OTHER' ? '#6b7280' : COLOURS[index % COLOURS.length]
+        )),
         borderWidth: 0,
+        maxBarThickness: 36,
       }],
     },
     options: {
-      indexAxis: 'y',
       responsive: true,
+      maintainAspectRatio: false,
       plugins: { legend: { display: false } },
-      scales: axisOpts(true),
+      scales: axisOpts(false),
     },
   });
 }
 
 function renderCountriesChart(stats) {
-  const rows = countryEventCounts(stats).slice(0, 12);
+  const ranked = countryEventCounts(stats).map((row) => [row.country, row.count]);
+  const rows = topPlusOther(ranked, 8);
   if (!rows.length) return;
   makeChart('chart-countries', {
     type: 'doughnut',
     data: {
-      labels: rows.map((r) => r.country),
+      labels: rows.map(([name]) => name),
       datasets: [{
-        data: rows.map((r) => r.count),
-        backgroundColor: rows.map((_, i) => COLOURS[i % COLOURS.length]),
+        data: rows.map(([, value]) => value),
+        backgroundColor: rows.map(([name], index) => (
+          name === 'Other' ? '#6b7280' : COLOURS[index % COLOURS.length]
+        )),
         borderColor: '#141b2d',
         borderWidth: 2,
       }],
     },
     options: {
       responsive: true,
+      maintainAspectRatio: false,
+      cutout: '58%',
       plugins: {
-        legend: { position: 'bottom', labels: { color: CHART_TICK, padding: 8 } },
-        tooltip: { callbacks: { label: (c) => ` ${c.label}: ${c.parsed.toLocaleString()}` } },
+        legend: legendOpts('right'),
+        tooltip: { callbacks: { label: (item) => ` ${item.label}: ${item.parsed.toLocaleString()}` } },
       },
     },
   });
@@ -399,6 +477,7 @@ function renderCvesChart(cves) {
     options: {
       indexAxis: 'y',
       responsive: true,
+      maintainAspectRatio: false,
       plugins: { legend: { display: false } },
       scales: axisOpts(true),
     },
@@ -422,9 +501,11 @@ function renderSeverityChart(stats) {
     },
     options: {
       responsive: true,
+      maintainAspectRatio: false,
+      cutout: '58%',
       plugins: {
-        legend: { position: 'bottom', labels: { color: CHART_TICK, padding: 8 } },
-        tooltip: { callbacks: { label: (c) => ` ${c.label}: ${c.parsed.toLocaleString()}` } },
+        legend: legendOpts('right'),
+        tooltip: { callbacks: { label: (item) => ` ${item.label}: ${item.parsed.toLocaleString()}` } },
       },
     },
   });
@@ -448,6 +529,7 @@ function renderAsnsChart(asns) {
     options: {
       indexAxis: 'y',
       responsive: true,
+      maintainAspectRatio: false,
       plugins: { legend: { display: false } },
       scales: axisOpts(true),
     },
@@ -468,9 +550,10 @@ function renderPathsChart(paths) {
         borderWidth: 0,
       }],
     },
-    options: {
+      options: {
       indexAxis: 'y',
       responsive: true,
+      maintainAspectRatio: false,
       plugins: {
         legend: { display: false },
         tooltip: {
@@ -504,6 +587,7 @@ function renderUserAgentsChart(uas) {
     options: {
       indexAxis: 'y',
       responsive: true,
+      maintainAspectRatio: false,
       plugins: {
         legend: { display: false },
         tooltip: {
@@ -554,6 +638,7 @@ function renderCredentialsChart(stats) {
     options: {
       indexAxis: 'y',
       responsive: true,
+      maintainAspectRatio: false,
       plugins: { legend: { display: false } },
       scales: axisOpts(true),
     },
@@ -666,6 +751,11 @@ function renderCredentials(creds) {
     </tr>`));
 }
 
+function sensorBadges(sources) {
+  const names = [...new Set((sources || []).map((name) => honeypotBaseName(name)))];
+  return names.map((name) => `<span class="badge badge-source">${escHtml(name)}</span>`).join('');
+}
+
 function renderBriefing(briefing) {
   const el = document.getElementById('briefing');
   if (!el) return;
@@ -673,44 +763,51 @@ function renderBriefing(briefing) {
     el.innerHTML = '<p class="section-sub">The 7-day briefing has not been published yet.</p>';
     return;
   }
-  const prose = briefing.narrative
-    ? `<p>${escHtml(briefing.narrative)}</p>`
-    : (briefing.paragraphs || []).map((p) => `<p>${escHtml(p)}</p>`).join('');
-  const actions = (briefing.actions || [])
-    .map((item) => `<li>${escHtml(item)}</li>`)
-    .join('');
+  const note = briefing.narrative
+    ? `<p class="briefing-note">${escHtml(briefing.narrative)}</p>`
+    : '';
   const cveRows = (briefing.cves || []).map((row) => `
     <tr>
-      <td><code>${escHtml(row.cve)}</code></td>
-      <td>${fmtNum(row.count)}</td>
-      <td>${escHtml(row.severity || '')}</td>
-      <td>${escHtml((row.sources || []).join(', '))}</td>
+      <td class="mono">${escHtml(row.cve)}</td>
+      <td class="num">${fmtNum(row.count)}</td>
+      <td>${escHtml(row.severity || '—')}</td>
+      <td>${sensorBadges(row.sources)}</td>
     </tr>`).join('');
   const asnRows = (briefing.asns || []).map((row) => `
     <tr>
-      <td><code>${escHtml(row.asn)}</code></td>
-      <td>${escHtml(row.name || '')}</td>
-      <td>${escHtml(row.country || '')}</td>
-      <td>${fmtNum(row.event_count)}</td>
-      <td>${fmtNum(row.credential_events)}</td>
-      <td>${fmtNum(row.cve_events)}</td>
+      <td class="mono">${escHtml(row.asn)}</td>
+      <td><span class="name-clip" title="${escHtml(row.name || '')}">${escHtml(row.name || '—')}</span></td>
+      <td>${escHtml(row.country || '—')}</td>
+      <td class="num">${fmtNum(row.event_count)}</td>
+      <td class="num">${fmtNum(row.credential_events)}</td>
+      <td class="num">${fmtNum(row.cve_events)}</td>
     </tr>`).join('');
   el.innerHTML = `
-    <p class="meta-line">${escHtml(briefing.headline)} · ${fmtNum(briefing.requests)} events in ${fmtNum(briefing.period_days)} days</p>
-    ${prose}
-    <ul>${actions}</ul>
-    <div class="two-col">
-      <div class="table-wrapper">
-        <table class="stats-table">
-          <thead><tr><th>CVE</th><th>Matches</th><th>Severity</th><th>Honeypots</th></tr></thead>
-          <tbody>${cveRows || '<tr><td colspan="4">None in this window</td></tr>'}</tbody>
-        </table>
+    <div class="briefing-kicker">
+      <span class="briefing-chip">${fmtNum(briefing.requests)} events</span>
+      <span class="briefing-chip">${fmtNum(briefing.period_days)} days</span>
+      <span class="briefing-chip">${fmtNum((briefing.cves || []).length)} CVEs</span>
+      <span class="briefing-chip">${fmtNum((briefing.asns || []).length)} ASNs</span>
+    </div>
+    ${note}
+    <div class="briefing-grid">
+      <div>
+        <h3>CVEs</h3>
+        <div class="table-wrapper">
+          <table class="stats-table">
+            <thead><tr><th>CVE</th><th class="num">Matches</th><th>Severity</th><th>Sensors</th></tr></thead>
+            <tbody>${cveRows || '<tr><td colspan="4">None in this window</td></tr>'}</tbody>
+          </table>
+        </div>
       </div>
-      <div class="table-wrapper">
-        <table class="stats-table">
-          <thead><tr><th>ASN</th><th>Name</th><th>Country</th><th>Events</th><th>Credentials</th><th>CVE</th></tr></thead>
-          <tbody>${asnRows || '<tr><td colspan="6">None in this window</td></tr>'}</tbody>
-        </table>
+      <div>
+        <h3>ASNs</h3>
+        <div class="table-wrapper">
+          <table class="stats-table">
+            <thead><tr><th>ASN</th><th>Name</th><th>CC</th><th class="num">Events</th><th class="num">Logins</th><th class="num">CVE</th></tr></thead>
+            <tbody>${asnRows || '<tr><td colspan="6">None in this window</td></tr>'}</tbody>
+          </table>
+        </div>
       </div>
     </div>`;
 }
@@ -797,6 +894,19 @@ async function runStats() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  document.querySelectorAll('.view-tab').forEach((button) => {
+    button.addEventListener('click', () => {
+      const view = button.dataset.view;
+      document.querySelectorAll('.view-tab').forEach((tab) => {
+        const active = tab === button;
+        tab.classList.toggle('is-active', active);
+        tab.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      show('view-overview', view === 'overview');
+      show('view-lists', view === 'lists');
+    });
+  });
+
   document.getElementById('load-stats')?.addEventListener('click', () => {
     _cachedStats = null;
     runStats();
